@@ -1,0 +1,71 @@
+clusterName: "observability-es"
+nodeGroup: "master"
+masterService: "elasticsearch-master"
+replicas: 1
+minimumMasterNodes: 1
+
+# ── Use the chart's built-in sysctl container ──────────
+# sysctlVmMaxMapCount is handled by configure-sysctl automatically
+# Do NOT add extraInitContainers for sysctl — causes conflict
+sysctlInitContainer:
+  enabled: true               # This runs configure-sysctl internally
+
+# ── Remove our manual fix-sysctl entirely ───────────────
+extraInitContainers: []       # Empty — no custom init containers
+
+# ── Bumped memory for ES 8.x ────────────────────────────
+resources:
+  requests:
+    cpu: "100m"
+    memory: "1Gi"
+  limits:
+    cpu: "1000m"
+    memory: "2Gi"
+
+esJavaOpts: "-Xmx1g -Xms1g"
+antiAffinity: "soft"
+
+# ── Persistent storage ──────────────────────────────────
+volumeClaimTemplate:
+  storageClassName: "hostpath"
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 512Mi
+
+# ── Config ──────────────────────────────────────────────
+protocol: http
+esConfig:
+  elasticsearch.yml: |
+    xpack.security.enabled: false
+    xpack.monitoring.enabled: false
+    xpack.ml.enabled: false
+    xpack.watcher.enabled: false
+    cluster.routing.allocation.disk.threshold_enabled: false
+    network.host: 0.0.0.0
+    http.port: 9200
+    transport.port: 9300
+
+extraEnvs:
+  - name: discovery.type
+    value: single-node
+  - name: TAKE_FILE_OWNERSHIP
+    value: "true"
+
+# ── Generous probe timings ──────────────────────────────
+readinessProbe:
+  initialDelaySeconds: 90
+  periodSeconds: 15
+  timeoutSeconds: 10
+  failureThreshold: 10
+  successThreshold: 1
+
+startupProbe:
+  initialDelaySeconds: 60
+  periodSeconds: 10
+  timeoutSeconds: 10
+  failureThreshold: 30
+
+service:
+  type: NodePort
+  nodePort: 30092

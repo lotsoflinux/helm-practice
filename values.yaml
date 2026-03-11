@@ -1,0 +1,59 @@
+replicaCount: 1
+
+service:
+  type: NodePort
+  nodePorts:
+    http: 30080
+
+resources:
+  requests:
+    memory: "64Mi"
+    cpu: "100m"
+  limits:
+    memory: "128Mi"
+    cpu: "200m"
+
+# ── Security Context ────────────────────────────────────
+podSecurityContext:
+  enabled: true
+  fsGroup: 1001                  # Makes mounted volumes owned by GID 1001
+
+containerSecurityContext:
+  enabled: true
+  runAsUser: 1001
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+  capabilities:
+    drop:
+      - ALL
+
+# ── Persistent Storage ──────────────────────────────────
+persistence:
+  enabled: true
+  storageClass: "hostpath"
+  accessModes:
+    - ReadWriteOnce
+  size: 200Mi
+  mountPath: /usr/share/nginx/html
+
+# ── Init Container to Fix Permissions ──────────────────
+initContainers:
+  - name: fix-permissions
+    image: busybox
+    command: ["sh", "-c", "chmod -R 775 /usr/share/nginx/html && chown -R 1001:1001 /usr/share/nginx/html"]
+    volumeMounts:
+      - name: nginx-data
+        mountPath: /usr/share/nginx/html
+    securityContext:
+      runAsUser: 0               # Runs as root ONLY to fix permissions, then exits
+
+# ── Logs PVC ────────────────────────────────────────────
+extraVolumes:
+  - name: nginx-logs
+    persistentVolumeClaim:
+      claimName: nginx-logs-pvc
+
+extraVolumeMounts:
+  - name: nginx-logs
+    mountPath: /var/log/nginx

@@ -1,0 +1,46 @@
+# Lightweight Jaeger with Elasticsearch backend
+provisionDataStore:
+  cassandra: false
+  elasticsearch: false     # We already have ES running
+
+storage:
+  type: elasticsearch
+  elasticsearch:
+    host: elasticsearch-master.observability.svc.cluster.local
+    port: 9200
+    scheme: http
+    usePassword: false
+    indexPrefix: otel-traces
+
+# Collector - receives from OTEL (optional path)
+collector:
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "200m"
+      memory: "128Mi"
+
+# Query UI - this is Jaeger's web interface
+query:
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "200m"
+      memory: "128Mi"
+  service:
+    type: NodePort
+    nodePort: 30686          # Jaeger UI at http://localhost:30686
+
+# Disable agent - not needed, OTEL handles ingestion
+agent:
+  enabled: false
+
+# Disable ingester - not needed for this setup
+ingester:
+  enabled: false

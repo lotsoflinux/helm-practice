@@ -1,0 +1,21 @@
+cd C:\helm-practice
+
+# Create .gitignore
+@"
+# Helm cache and temp files
+.helm/
+charts/
+*.tgz
+
+# Kubernetes secrets - never commit these
+*secret*
+*Secret*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor files
+.vscode/
+.idea/
+"@ | Out-File -FilePath .gitignore -Encoding utf8

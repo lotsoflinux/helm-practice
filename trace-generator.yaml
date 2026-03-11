@@ -1,0 +1,126 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trace-gen-script
+  namespace: observability
+data:
+  generate.py: |
+    import time
+    import random
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+    from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+
+    exporter = OTLPSpanExporter(
+        endpoint="http://otel-collector-opentelemetry-collector.observability.svc.cluster.local:4317",
+        insecure=True
+    )
+
+    provider = TracerProvider()
+    provider.add_span_processor(BatchSpanProcessor(exporter))
+    trace.set_tracer_provider(provider)
+    tracer = trace.get_tracer("trace-generator")
+
+    services = ["payment-service", "order-service", "inventory-service", "user-service"]
+    operations = ["GET /api/data", "POST /api/order", "PUT /api/update", "DELETE /api/remove"]
+
+    print("Starting trace generation...")
+    while True:
+        service = random.choice(services)
+        operation = random.choice(operations)
+
+        with tracer.start_as_current_span(operation) as span:
+            span.set_attribute("service.name", service)
+            span.set_attribute("http.method", operation.split()[0])
+            span.set_attribute("http.url", operation.split()[1])
+            span.set_attribute("environment", "docker-desktop-test")
+
+            with tracer.start_as_current_span("db-query") as child:
+                child.set_attribute("db.system", "postgresql")
+                child.set_attribute("db.statement", "SELECT * FROM orders")
+                time.sleep(random.uniform(0.01, 0.05))
+
+            with tracer.start_as_current_span("cache-lookup") as child:
+                child.set_attribute("cache.hit", random.choice([True, False]))
+                time.sleep(random.uniform(0.005, 0.02))
+
+        print(f"Trace sent: {service} → {operation}")
+        time.sleep(5)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trace-generator
+  namespace: observability
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: trace-generator
+  template:
+    metadata:
+      labels:
+        app: trace-generator
+    spec:
+      securityContext:
+        runAsNonRoot: false
+
+      initContainers:
+        - name: install-deps
+          image: python:3.11-slim
+          command:
+            - sh
+            - -c
+            - |
+              pip install --quiet --target=/deps \
+                opentelemetry-sdk \
+                opentelemetry-exporter-otlp-proto-grpc \
+                opentelemetry-api && \
+              cp /scripts/generate.py /app/generate.py && \
+              echo "Dependencies installed successfully"
+          volumeMounts:
+            - name: deps          # ← installs INTO shared deps volume
+              mountPath: /deps
+            - name: script
+              mountPath: /scripts
+            - name: app
+              mountPath: /app
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "300m"
+
+      containers:
+        - name: trace-generator
+          image: python:3.11-slim
+          command:
+            - sh
+            - -c
+            - |
+              export PYTHONPATH=/deps    # ← tells Python to look in shared volume
+              python /app/generate.py
+          volumeMounts:
+            - name: deps          # ← reads from same shared deps volume
+              mountPath: /deps
+            - name: app
+              mountPath: /app
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "128Mi"
+              cpu: "100m"
+
+      volumes:
+        - name: script
+          configMap:
+            name: trace-gen-script
+        - name: app               # Shared script between init and main
+          emptyDir: {}
+        - name: deps              # Shared installed packages between init and main
+          emptyDir: {}
